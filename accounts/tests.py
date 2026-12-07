@@ -1,6 +1,6 @@
 from datetime import timedelta
 
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
@@ -46,6 +46,7 @@ class RegistrationTests(TestCase):
         data.update(overrides)
         return data
 
+    @override_settings(PASSWORD_HASHERS=["django.contrib.auth.hashers.PBKDF2PasswordHasher"])
     def test_student_registration_hashes_password_and_creates_profile(self):
         resp = self.client.post(reverse("accounts:register_student"), self.student_data(), follow=True)
         self.assertContains(resp, "Your student account was created")
