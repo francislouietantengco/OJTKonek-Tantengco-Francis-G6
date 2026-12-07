@@ -23,6 +23,8 @@ def make_posting(company, **overrides):
         status=OjtPosting.Status.OPEN,
     )
     data.update(overrides)
+    if data["status"] == OjtPosting.Status.OPEN:
+        data.setdefault("published_at", timezone.now())  # Open postings need a publish date
     return OjtPosting.objects.create(**data)
 
 

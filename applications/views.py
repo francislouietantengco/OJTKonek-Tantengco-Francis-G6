@@ -2,7 +2,8 @@ from django.contrib import messages
 from django.core.exceptions import ValidationError
 from django.db.models import Count, Q
 from django.shortcuts import get_object_or_404, redirect, render
-from django.views.decorators.http import require_POST
+from django.urls import reverse
+from django.views.decorators.http import require_http_methods, require_POST
 
 from accounts.decorators import role_required
 from accounts.models import User
@@ -50,11 +51,11 @@ def apply(request, posting_id):
     if request.method == "POST":
         form = ApplicationForm(request.POST)
         if form.is_valid():
-            application = form.save(commit=False)
-            application.student = student
-            application.posting = posting
-            application.resume_url_snapshot = student.resume_url  # BR-09
-            application.save()
+            try:
+                application = Application.submit(student, posting, form.cleaned_data["cover_letter"])
+            except ValidationError as e:
+                messages.error(request, " ".join(e.messages))
+                return redirect("postings:browse")
             messages.success(request, f"Your application to {posting.company.company_name} was submitted.")
             return redirect("applications:detail", application_id=application.pk)
         messages.error(request, "Please fix the errors below and try again.")
@@ -110,11 +111,25 @@ def application_edit(request, application_id):
                   {"form": form, "posting": application.posting, "application": application})
 
 
-@require_POST
+@require_http_methods(["GET", "POST"])
 @role_required(STUDENT)
 def withdraw(request, application_id):
-    """'Delete' for applications: BR-06 keeps the record, so it is marked Withdrawn (BR-23)."""
+    """
+    'Delete' for applications: BR-06 keeps the record, so it is marked Withdrawn (BR-23).
+    GET shows a confirmation page; only the POST from that page withdraws.
+    """
     application = _own_application(request, application_id)
+    if request.method == "GET":
+        if not application.can_withdraw:
+            messages.error(request, "This application can no longer be withdrawn.")
+            return redirect("applications:detail", application_id=application.pk)
+        return render(request, "confirm_action.html", {
+            "heading": "Withdraw this application?",
+            "subject": f"{application.posting.title} · {application.posting.company.company_name}",
+            "warning": "You cannot apply to this posting again after withdrawing.",
+            "confirm_label": "Yes, withdraw",
+            "cancel_url": reverse("applications:detail", args=[application.pk]),
+        })
     try:
         application.withdraw()
         messages.success(request, "Your application was withdrawn.")

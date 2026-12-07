@@ -1,8 +1,10 @@
 from django.contrib import messages
 from django.core.exceptions import ValidationError
+from django.db import transaction
 from django.db.models import Q
 from django.shortcuts import get_object_or_404, redirect, render
-from django.views.decorators.http import require_POST
+from django.urls import reverse
+from django.views.decorators.http import require_http_methods, require_POST
 
 from accounts.decorators import role_required
 from accounts.models import User
@@ -51,15 +53,20 @@ def posting_create(request):
     if request.method == "POST":
         form = PostingForm(request.POST, company=company)
         if form.is_valid():
-            posting = form.save()
-            if "publish" in request.POST:
-                try:
-                    posting.publish()
-                    messages.success(request, f"“{posting.title}” is now open to students.")
-                except ValidationError as e:
-                    messages.warning(request, f"Saved as a draft. {' '.join(e.messages)}")
-            else:
+            publish_error = None
+            with transaction.atomic():  # the posting and its publish step are saved together
+                posting = form.save()
+                if "publish" in request.POST:
+                    try:
+                        posting.publish()
+                    except ValidationError as e:  # a blocked publish keeps the posting as a draft
+                        publish_error = " ".join(e.messages)
+            if "publish" not in request.POST:
                 messages.success(request, f"“{posting.title}” was saved as a draft.")
+            elif publish_error:
+                messages.warning(request, f"Saved as a draft. {publish_error}")
+            else:
+                messages.success(request, f"“{posting.title}” is now open to students.")
             return redirect("postings:manage_detail", posting_id=posting.pk)
         messages.error(request, "Please fix the errors below and try again.")
     else:
@@ -107,11 +114,26 @@ def posting_publish(request, posting_id):
     return redirect("postings:manage_detail", posting_id=posting.pk)
 
 
-@require_POST
+@require_http_methods(["GET", "POST"])
 @role_required(COMPANY)
 def posting_close(request, posting_id):
-    """'Delete' for postings: BR-06 says records are never physically deleted, so the posting is closed."""
+    """
+    'Delete' for postings: BR-06 says records are never physically deleted, so the posting is closed.
+    GET shows a confirmation page; only the POST from that page closes the posting.
+    """
     posting = _own_posting(request, posting_id)
+    if request.method == "GET":
+        if posting.status == OjtPosting.Status.CLOSED:
+            messages.info(request, "This posting is already closed.")
+            return redirect("postings:manage_detail", posting_id=posting.pk)
+        return render(request, "confirm_action.html", {
+            "heading": "Close this posting?",
+            "subject": posting.title,
+            "warning": "Students will no longer see it or be able to apply. Existing applications are kept. "
+                       "You can reopen it later if the deadline has not passed.",
+            "confirm_label": "Yes, close posting",
+            "cancel_url": reverse("postings:manage_detail", args=[posting.pk]),
+        })
     if posting.status == OjtPosting.Status.CLOSED:
         messages.info(request, "This posting is already closed.")
     else:
