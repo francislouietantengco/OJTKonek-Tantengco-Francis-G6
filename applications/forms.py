@@ -35,8 +35,15 @@ class DecisionForm(StyledFormMixin, forms.Form):
         help_text="Required when rejecting. The student will see these remarks.",
     )
 
+    def clean_remarks(self):
+        return (self.cleaned_data.get("remarks") or "").strip()
+
     def clean(self):
         cleaned = super().clean()
-        if cleaned.get("action") == "reject" and not (cleaned.get("remarks") or "").strip():
-            self.add_error("remarks", "Remarks are required when rejecting an application.")  # BR-25
+        remarks = cleaned.get("remarks") or ""
+        if cleaned.get("action") == "reject":
+            if not remarks:
+                self.add_error("remarks", "Remarks are required when rejecting an application.")  # BR-25
+            elif len(remarks) < 5:
+                self.add_error("remarks", "Please give the student a clearer reason (at least 5 characters).")
         return cleaned

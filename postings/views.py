@@ -166,6 +166,9 @@ def browse(request):
         if data["duration"]:
             low, high = (int(x) for x in data["duration"].split("-"))
             postings = postings.filter(duration_weeks__gte=low, duration_weeks__lte=high)
+    elif form.is_bound:
+        messages.error(request, "Some search filters were invalid, so they were ignored. "
+                                + " ".join(e for errs in form.errors.values() for e in errs))
 
     return render(request, "postings/browse.html", {"form": form, "postings": postings.order_by("application_deadline")})
 
