@@ -29,15 +29,20 @@ def _status_tabs(queryset, status):
 @role_required(STUDENT)
 def apply(request, posting_id):
     student = request.user.profile
-    posting = get_object_or_404(OjtPosting.objects.select_related("company", "field"), pk=posting_id)
+    existing = Application.objects.filter(student=student, posting_id=posting_id).first()
+    if existing:
+        messages.info(request, "You have already applied to this posting.")
+        return redirect("applications:detail", application_id=existing.pk)
+    # Students may only reach postings they can see (BR-15): drafts, closed postings and
+    # unverified companies' postings return 404 instead of revealing that they exist.
+    posting = get_object_or_404(
+        OjtPosting.objects.visible_to_students().select_related("company", "field"), pk=posting_id
+    )
 
     try:
         Application.check_can_apply(student, posting)
     except ValidationError as e:
         messages.error(request, " ".join(e.messages))
-        existing = Application.objects.filter(student=student, posting=posting).first()
-        if existing:
-            return redirect("applications:detail", application_id=existing.pk)
         if not student.resume_url:
             return redirect("accounts:profile_edit")
         return redirect("postings:browse")
