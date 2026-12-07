@@ -138,3 +138,8 @@ hr { border: 0; border-top: 1px solid var(--border); margin: 1rem 0; }
 .meta li { margin: .15rem 0; }
 .filter-bar.card { padding: 1rem; }
 .filter-bar select.input { flex: 0 1 180px; }
+
+/* Error pages (400/403/404/500) */
+.error-page { max-width: 560px; margin: 2rem auto; text-align: center; }
+.error-page .btn-group { justify-content: center; }
+.error-code { font-size: 3.5rem; font-weight: 800; color: var(--primary); margin: 0; line-height: 1; }
