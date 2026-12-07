@@ -75,10 +75,49 @@ All use the password `OjtKonek2026`.
 ### Other commands
 
 ```bash
-python manage.py test                     # run the test suite
 python manage.py create_coordinator --email ... --first-name ... --last-name ...
-python manage.py close_expired_postings   # close postings past their deadline (also runs on page load)
+python manage.py close_expired_postings   # close postings past their deadline
 ```
+
+Expired postings are also closed automatically by middleware on any page request (at most once every
+5 minutes, `EXPIRE_CHECK_SECONDS` in `.env`). To close them even when nobody opens the site, schedule
+`scripts\close_expired_postings.bat` daily with Windows Task Scheduler (the command is in the file),
+or use cron on Linux/macOS.
+
+## Running the tests
+
+```bash
+venv\Scripts\activate          # macOS/Linux: source venv/bin/activate
+python manage.py test           # all 101 tests
+python manage.py test tests     # only the PD3 core feature tests (tests/test_core_feature.py)
+python manage.py test accounts postings applications   # app-level tests
+```
+
+Django creates a temporary `test_postgres` database on the same Supabase server and deletes it afterwards,
+so your real data is never touched. `config/test_runner.py` force-drops that database even while Supabase's
+connection pooler still holds a connection to it, so every run starts clean.
+Tests use a fast password hasher; on Supabase the whole suite takes about 4 minutes because every query
+crosses the network (about 2 seconds on a local database).
+
+| Test file | What it covers |
+|---|---|
+| `tests/test_core_feature.py` | Core feature: valid input, invalid input, login required, blocked access to other users' records, business rules, delete confirmation, POST-only actions |
+| `accounts/tests.py`, `accounts/test_validation.py` | Registration, login lockout, dashboards, profile, form validation |
+| `accounts/test_error_pages.py` | Custom 404/500/CSRF pages, invalid IDs return 404 |
+| `accounts/test_verification.py`, `accounts/test_coordinator_dropdown.py` | Company verification, coordinator list |
+| `postings/tests.py`, `applications/tests.py` | Posting CRUD, search, auto-close, applications and applicant tracking |
+
+## Security and hardening (PD3)
+
+- Every core view requires login and checks the user's role **in the view** (`accounts/decorators.py`);
+  records are always looked up together with their owner, so changing an ID in the URL returns 404.
+- All POST forms use `{% csrf_token %}`; publish, close, withdraw, decide, verify, reject and logout accept POST only.
+  Close posting and withdraw show a confirmation page first.
+- Django ORM only, no raw SQL; templates auto-escape user input.
+- `SECRET_KEY`, `DATABASE_URL` and `DEBUG` come from `.env` (`DEBUG` defaults to `False`).
+  With `DEBUG=False` users see the custom pages in `templates/404.html`, `403.html`, `400.html` and `500.html`.
+- Multi-step saves run in `transaction.atomic()` with row locks, and database CHECK/UNIQUE constraints back up the
+  business rules.
 
 ## Project structure
 
@@ -87,14 +126,21 @@ accounts/       users, profiles, registration, login, dashboards, company verifi
 postings/       fields + OJT postings (company management, student search)
 applications/   applications (apply, withdraw, applicant tracking, coordinator overview)
 templates/      Django templates for every page
-docs/           completion reports
+tests/          PD3 core feature tests
+scripts/        scheduled task helpers
+docs/           completion and hardening reports
 ```
 
 ## Branching strategy
 
 - `main` – stable releases only, no direct commits
 - `develop` – integration branch, created from `main`
-- `feature/<name>`, `fix/<name>`, `docs/<name>` – one branch per change, created from `develop`
+- Work branches, created from `develop`:
+  - `feature/<name>` – new features (PD1–PD2)
+  - `fix/<issue>` – bug fixes, e.g. `fix/iss-01-auto-close-expired`
+  - `hardening/<area>` – hardening work, e.g. `hardening/access-control`
+  - `test/<area>` – tests, e.g. `test/core-feature-tests`
+  - `docs/<name>` – reports and documentation
 
 Workflow: branch → Pull Request into `develop` → when an increment is done, Pull Request from `develop` into `main`.
 Merged branches are kept.

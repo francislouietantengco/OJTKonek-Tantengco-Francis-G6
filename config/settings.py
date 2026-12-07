@@ -5,6 +5,7 @@ Secrets (SECRET_KEY, DATABASE_URL) are read from a .env file that is
 NOT committed to Git. Copy .env.example to .env and fill in your values.
 """
 import os
+import sys
 from pathlib import Path
 
 import dj_database_url
@@ -106,6 +107,16 @@ AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.CommonPasswordValidator"},
     {"NAME": "accounts.validators.LetterAndNumberValidator"},
 ]
+
+# Tests only: a fast hasher keeps `manage.py test` quick. Real accounts always use PBKDF2.
+if len(sys.argv) > 1 and sys.argv[1] == "test":
+    PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
+    # Don't keep connections open between requests in tests, so Django can drop the
+    # temporary test database on Supabase's pooler at the end of the run.
+    DATABASES["default"]["CONN_MAX_AGE"] = 0
+
+# Drops Supabase's temporary test database even while the pooler holds a connection to it.
+TEST_RUNNER = "config.test_runner.SupabaseTestRunner"
 
 # BR-03: lock an account for 15 minutes after 5 consecutive failed logins.
 MAX_FAILED_LOGINS = 5
