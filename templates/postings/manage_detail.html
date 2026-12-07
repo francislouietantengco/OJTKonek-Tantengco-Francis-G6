@@ -47,10 +47,7 @@
         </form>
       {% endif %}
       {% if posting.status != 'closed' %}
-        <form method="post" action="{% url 'postings:close' posting.pk %}" onsubmit="return confirm('Close this posting? Students will no longer see it.');">
-          {% csrf_token %}
-          <button type="submit" class="btn btn-danger btn-block">Close / remove posting</button>
-        </form>
+        <a class="btn btn-danger btn-block" href="{% url 'postings:close' posting.pk %}">Close / remove posting</a>
       {% endif %}
     </div>
     <p class="muted small">Postings are closed instead of deleted so application records are kept.</p>

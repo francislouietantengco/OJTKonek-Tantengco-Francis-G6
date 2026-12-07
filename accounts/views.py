@@ -2,6 +2,7 @@ from django.contrib import messages
 from django.contrib.auth import login, logout
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
+from django.db import transaction
 from django.shortcuts import redirect, render
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
@@ -200,11 +201,16 @@ def profile_edit(request):
         account_form = AccountEmailForm(request.POST, instance=user, prefix="account")
         profile_form = ProfileForm(request.POST, instance=profile, prefix="profile")
         if account_form.is_valid() and profile_form.is_valid():
-            account_form.save()
-            profile_form.save()
+            resubmitted = False
+            # Email, profile and (for rejected companies) the verification status change together.
+            with transaction.atomic():
+                account_form.save()
+                profile_form.save()
+                if user.role == User.Role.COMPANY and profile.verification_status == Company.VerificationStatus.REJECTED:
+                    profile.resubmit()
+                    resubmitted = True
             messages.success(request, "Your profile has been updated.")
-            if user.role == User.Role.COMPANY and profile.verification_status == Company.VerificationStatus.REJECTED:
-                profile.resubmit()
+            if resubmitted:
                 messages.info(request, "Your company was sent back to the coordinators for verification.")
             return redirect("accounts:profile")
         messages.error(request, "Please fix the errors below and try again.")

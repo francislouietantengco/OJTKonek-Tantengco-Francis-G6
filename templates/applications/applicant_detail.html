@@ -48,8 +48,8 @@
           {% for error in form.remarks.errors %}<small class="error">{{ error }}</small>{% endfor %}
         </div>
         <div class="btn-group">
-          <button type="submit" name="action" value="accept" class="btn btn-success">Accept</button>
-          <button type="submit" name="action" value="reject" class="btn btn-danger">Reject</button>
+          <button type="submit" name="action" value="accept" class="btn btn-success" data-confirm="Accept this applicant? This decision is final.">Accept</button>
+          <button type="submit" name="action" value="reject" class="btn btn-danger" data-confirm="Reject this applicant? This decision is final.">Reject</button>
         </div>
       </form>
       <p class="muted small">{{ application.posting.accepted_count }} of {{ application.posting.slots }} slot{{ application.posting.slots|pluralize }} filled.</p>

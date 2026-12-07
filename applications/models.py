@@ -3,7 +3,8 @@ Application Submission (F-07) and Applicant Tracking (F-08), following the SDD:
   applications
 """
 from django.core.exceptions import ValidationError
-from django.db import models, transaction
+from django.core.validators import MaxLengthValidator
+from django.db import IntegrityError, models, transaction
 from django.utils import timezone
 
 from accounts.models import Student
@@ -40,7 +41,7 @@ class Application(models.Model):
     posting = models.ForeignKey(
         OjtPosting, on_delete=models.PROTECT, related_name="applications", db_column="posting_id"
     )
-    cover_letter = models.TextField(blank=True, null=True)
+    cover_letter = models.TextField(blank=True, null=True, validators=[MaxLengthValidator(3000)])
     resume_url_snapshot = models.URLField(max_length=255)  # BR-09
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.PENDING)
     submitted_at = models.DateTimeField(default=timezone.now)
@@ -59,6 +60,11 @@ class Application(models.Model):
             models.CheckConstraint(
                 condition=models.Q(status__in=["pending", "under_review", "accepted", "rejected", "withdrawn"]),
                 name="applications_status_valid",
+            ),
+            # A decision (accepted/rejected) always records when it was made.
+            models.CheckConstraint(
+                condition=~models.Q(status__in=["accepted", "rejected"]) | models.Q(reviewed_at__isnull=False),
+                name="applications_decision_needs_reviewed_at",
             ),
         ]
 
@@ -103,32 +109,66 @@ class Application(models.Model):
                 "Withdraw one or wait for a decision before applying again."
             )
 
+    @classmethod
+    def submit(cls, student, posting, cover_letter=None):
+        """
+        Create an application in one transaction. The student row is locked so two quick
+        submissions (double click, two tabs) cannot both pass the BR-19/BR-21 checks; the
+        UNIQUE (student, posting) constraint is the final guard.
+        """
+        try:
+            with transaction.atomic():
+                type(student).objects.select_for_update().get(pk=student.pk)
+                posting = OjtPosting.objects.select_related("company").get(pk=posting.pk)
+                cls.check_can_apply(student, posting)
+                return cls.objects.create(
+                    student=student,
+                    posting=posting,
+                    cover_letter=cover_letter,
+                    resume_url_snapshot=student.resume_url,  # BR-09
+                )
+        except IntegrityError:
+            raise ValidationError("You have already applied to this posting.")
+
+    def _lock(self):
+        """Reload this row with a lock (inside transaction.atomic) so two users cannot change it at once."""
+        locked = type(self).objects.select_for_update().get(pk=self.pk)
+        self.status = locked.status
+        return self
+
     def withdraw(self):
-        self._change_status(self.Status.WITHDRAWN)
-        self.save(update_fields=["status"])
+        with transaction.atomic():
+            self._lock()
+            self._change_status(self.Status.WITHDRAWN)
+            self.save(update_fields=["status"])
 
     # --- Company actions -------------------------------------------------------
     def mark_under_review(self):
-        self._change_status(self.Status.UNDER_REVIEW)
-        self.reviewed_at = timezone.now()
-        self.save(update_fields=["status", "reviewed_at"])
+        with transaction.atomic():
+            self._lock()
+            self._change_status(self.Status.UNDER_REVIEW)
+            self.reviewed_at = timezone.now()
+            self.save(update_fields=["status", "reviewed_at"])
 
     def reject(self, remarks):
         if not remarks or not remarks.strip():
             raise ValidationError("Remarks are required when rejecting an application.")  # BR-25
-        self._change_status(self.Status.REJECTED)
-        self.reviewer_remarks = remarks.strip()
-        self.reviewed_at = timezone.now()
-        self.save(update_fields=["status", "reviewer_remarks", "reviewed_at"])
+        with transaction.atomic():
+            self._lock()
+            self._change_status(self.Status.REJECTED)
+            self.reviewer_remarks = remarks.strip()
+            self.reviewed_at = timezone.now()
+            self.save(update_fields=["status", "reviewer_remarks", "reviewed_at"])
 
     def accept(self, remarks=""):
         with transaction.atomic():
             posting = OjtPosting.objects.select_for_update().get(pk=self.posting_id)
+            self._lock()
             accepted = posting.applications.filter(status=self.Status.ACCEPTED).count()
             if accepted >= posting.slots:  # BR-26
                 raise ValidationError("All slots for this posting are already filled.")
             self._change_status(self.Status.ACCEPTED)
-            self.reviewer_remarks = remarks.strip() or None
+            self.reviewer_remarks = (remarks or "").strip() or None
             self.reviewed_at = timezone.now()
             self.save(update_fields=["status", "reviewer_remarks", "reviewed_at"])
             # BR-18: close the posting automatically once accepted applicants equal its slots.

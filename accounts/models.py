@@ -260,7 +260,9 @@ class Company(models.Model):
         self.rejection_reason = None
         self.save(update_fields=["verification_status", "verified_by", "verified_at", "rejection_reason"])
 
+    @transaction.atomic
     def reject(self, coordinator, reason):
+        """Reject and close the company's open postings together: both happen or neither does."""
         self.verification_status = self.VerificationStatus.REJECTED
         self.verified_by = coordinator
         self.verified_at = timezone.now()
