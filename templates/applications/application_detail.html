@@ -40,10 +40,7 @@
       <p><a class="btn btn-secondary btn-block" href="{% url 'applications:edit' application.pk %}">Edit cover letter</a></p>
     {% endif %}
     {% if application.can_withdraw %}
-      <form method="post" action="{% url 'applications:withdraw' application.pk %}" onsubmit="return confirm('Withdraw this application? You cannot apply to this posting again.');">
-        {% csrf_token %}
-        <button type="submit" class="btn btn-danger btn-block">Withdraw application</button>
-      </form>
+      <a class="btn btn-danger btn-block" href="{% url 'applications:withdraw' application.pk %}">Withdraw application</a>
     {% endif %}
     {% if not application.can_edit and not application.can_withdraw %}
       <p class="muted">No actions available. This application is {{ application.get_status_display|lower }}.</p>

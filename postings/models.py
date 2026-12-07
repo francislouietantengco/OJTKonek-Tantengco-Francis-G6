@@ -3,7 +3,7 @@ OJT Postings (F-05, F-06), following the SDD data dictionary:
   fields, ojt_postings
 """
 from django.core.exceptions import ValidationError
-from django.core.validators import MaxValueValidator, MinValueValidator
+from django.core.validators import MaxValueValidator, MinLengthValidator, MinValueValidator
 from django.db import models
 from django.utils import timezone
 
@@ -53,8 +53,8 @@ class OjtPosting(models.Model):
         Company, on_delete=models.PROTECT, related_name="postings", db_column="company_id"
     )  # BR-16 owner
     field = models.ForeignKey(Field, on_delete=models.PROTECT, related_name="postings", db_column="field_id")
-    title = models.CharField(max_length=150)
-    description = models.TextField()
+    title = models.CharField(max_length=150, validators=[MinLengthValidator(3)])
+    description = models.TextField(validators=[MinLengthValidator(10)])
     requirements = models.TextField(blank=True, null=True)
     location = models.CharField(max_length=100)
     duration_weeks = models.PositiveSmallIntegerField(
@@ -80,6 +80,11 @@ class OjtPosting(models.Model):
             models.CheckConstraint(condition=models.Q(slots__gte=1), name="ojt_postings_slots_at_least_1"),
             models.CheckConstraint(
                 condition=models.Q(status__in=["draft", "open", "closed"]), name="ojt_postings_status_valid"
+            ),
+            # An Open posting always has a publish date.
+            models.CheckConstraint(
+                condition=~models.Q(status="open") | models.Q(published_at__isnull=False),
+                name="ojt_postings_open_needs_published_at",
             ),
         ]
 
