@@ -1,3 +1,5 @@
+from datetime import timedelta
+
 from django import forms
 from django.utils import timezone
 
@@ -49,20 +51,40 @@ class PostingForm(StyledFormMixin, forms.ModelForm):
                 raise forms.ValidationError(f"You already accepted {accepted} student(s); slots cannot be lower.")
         return slots
 
+    MAX_DEADLINE_DAYS = 365
+
+    @staticmethod
+    def _min_length(value, length, label):
+        value = (value or "").strip()
+        if len(value) < length:
+            raise forms.ValidationError(f"{label} must be at least {length} characters.")
+        return value
+
     def clean_title(self):
-        return self.cleaned_data["title"].strip()
+        return self._min_length(self.cleaned_data["title"], 3, "Title")
 
     def clean_location(self):
-        return self.cleaned_data["location"].strip()
+        return self._min_length(self.cleaned_data["location"], 2, "Location")
+
+    def clean_description(self):
+        return self._min_length(self.cleaned_data["description"], 10, "Description")
+
+    def clean_requirements(self):
+        return (self.cleaned_data.get("requirements") or "").strip() or None
 
     def clean_application_deadline(self):
         deadline = self.cleaned_data["application_deadline"]
+        today = timezone.localdate()
         # BR-14 for new postings; for edits, compare with the original posting date.
-        start = timezone.localdate(self.instance.created_at) if self.instance.pk else timezone.localdate()
+        start = timezone.localdate(self.instance.created_at) if self.instance.pk else today
         if deadline < start:
             raise forms.ValidationError("The deadline cannot be earlier than the posting date.")
-        if not self.instance.pk and deadline < timezone.localdate():
+        # No past dates: new postings, and edits that move the deadline, must use today or later.
+        changed = not self.instance.pk or deadline != self.instance.application_deadline
+        if changed and deadline < today:
             raise forms.ValidationError("The deadline cannot be in the past.")
+        if deadline > today + timedelta(days=self.MAX_DEADLINE_DAYS):
+            raise forms.ValidationError("The deadline must be within one year from today.")
         return deadline
 
     def save(self, commit=True):
@@ -84,9 +106,9 @@ class PostingSearchForm(forms.Form):
         ("13-24", "13–24 weeks"),
     ]
 
-    q = forms.CharField(required=False, widget=forms.TextInput(attrs={"placeholder": "Keyword, title or company"}))
+    q = forms.CharField(required=False, max_length=100, widget=forms.TextInput(attrs={"placeholder": "Keyword, title or company"}))
     field = forms.ModelChoiceField(queryset=Field.objects.all(), required=False, empty_label="All fields")
-    location = forms.CharField(required=False, widget=forms.TextInput(attrs={"placeholder": "City or area"}))
+    location = forms.CharField(required=False, max_length=100, widget=forms.TextInput(attrs={"placeholder": "City or area"}))
     duration = forms.ChoiceField(choices=DURATION_CHOICES, required=False)
 
     def __init__(self, *args, **kwargs):

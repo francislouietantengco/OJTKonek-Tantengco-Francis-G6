@@ -5,6 +5,7 @@ Secrets (SECRET_KEY, DATABASE_URL) are read from a .env file that is
 NOT committed to Git. Copy .env.example to .env and fill in your values.
 """
 import os
+import sys
 from pathlib import Path
 
 import dj_database_url
@@ -19,8 +20,26 @@ SECRET_KEY = os.getenv("SECRET_KEY")
 if not SECRET_KEY:
     raise ImproperlyConfigured("SECRET_KEY is missing. Add it to your .env file.")
 
-DEBUG = os.getenv("DEBUG", "False").lower() in ("1", "true", "yes")
+def env_bool(name, default="False"):
+    return os.getenv(name, default).strip().lower() in ("1", "true", "yes", "on")
+
+
+# DEBUG comes only from .env and defaults to False, so a missing value never shows tracebacks.
+DEBUG = env_bool("DEBUG")
 ALLOWED_HOSTS = [h.strip() for h in os.getenv("ALLOWED_HOSTS", "127.0.0.1,localhost").split(",") if h.strip()]
+CSRF_TRUSTED_ORIGINS = [o.strip() for o in os.getenv("CSRF_TRUSTED_ORIGINS", "").split(",") if o.strip()]
+
+# --- Security ------------------------------------------------------------------
+SESSION_COOKIE_HTTPONLY = True
+SESSION_COOKIE_SAMESITE = "Lax"
+CSRF_COOKIE_SAMESITE = "Lax"
+X_FRAME_OPTIONS = "DENY"
+SECURE_CONTENT_TYPE_NOSNIFF = True
+SECURE_REFERRER_POLICY = "same-origin"
+# Turn these on in .env when the site is served over HTTPS (they break plain-http runserver logins).
+SESSION_COOKIE_SECURE = env_bool("SECURE_COOKIES")
+CSRF_COOKIE_SECURE = env_bool("SECURE_COOKIES")
+SECURE_SSL_REDIRECT = env_bool("SECURE_SSL_REDIRECT")
 
 INSTALLED_APPS = [
     "django.contrib.admin",
@@ -42,7 +61,11 @@ MIDDLEWARE = [
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
+    "postings.middleware.CloseExpiredPostingsMiddleware",  # ISS-01 / BR-18
 ]
+
+# ISS-01: how often (seconds) any request triggers the expired-posting check.
+EXPIRE_CHECK_SECONDS = int(os.getenv("EXPIRE_CHECK_SECONDS", "300"))
 
 ROOT_URLCONF = "config.urls"
 
@@ -85,6 +108,16 @@ AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "accounts.validators.LetterAndNumberValidator"},
 ]
 
+# Tests only: a fast hasher keeps `manage.py test` quick. Real accounts always use PBKDF2.
+if len(sys.argv) > 1 and sys.argv[1] == "test":
+    PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
+    # Don't keep connections open between requests in tests, so Django can drop the
+    # temporary test database on Supabase's pooler at the end of the run.
+    DATABASES["default"]["CONN_MAX_AGE"] = 0
+
+# Drops Supabase's temporary test database even while the pooler holds a connection to it.
+TEST_RUNNER = "config.test_runner.SupabaseTestRunner"
+
 # BR-03: lock an account for 15 minutes after 5 consecutive failed logins.
 MAX_FAILED_LOGINS = 5
 LOCKOUT_MINUTES = 15
@@ -103,3 +136,17 @@ STATIC_ROOT = BASE_DIR / "staticfiles"
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 MESSAGE_TAGS = {message_constants.ERROR: "error"}
+
+# --- Errors and logging --------------------------------------------------------
+# With DEBUG=False Django shows templates/404.html, 403.html, 400.html and 500.html
+# instead of debug pages; the traceback goes to the console log only.
+CSRF_FAILURE_VIEW = "django.views.csrf.csrf_failure"  # renders templates/403_csrf.html
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "handlers": {"console": {"class": "logging.StreamHandler"}},
+    "loggers": {
+        "django.request": {"handlers": ["console"], "level": "ERROR", "propagate": False},
+        "postings": {"handlers": ["console"], "level": "INFO"},
+    },
+}

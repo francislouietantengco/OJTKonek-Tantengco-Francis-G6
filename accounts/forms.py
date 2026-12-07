@@ -1,9 +1,13 @@
 from django import forms
 from django.contrib.auth import authenticate
+from django.core.validators import RegexValidator
 from django.contrib.auth.forms import UserCreationForm
 from django.db import transaction
 
-from .models import Company, SchoolCoordinator, Student, User
+from .models import Company, SchoolCoordinator, Student, User, phone_validator
+
+# Names: letters (including ñ/accents), spaces, periods, hyphens and apostrophes.
+name_validator = RegexValidator(r"^[^\W\d_]+(?:[ .'\-][^\W\d_]*)*\.?$", "Use letters only (spaces, . - ' allowed).")
 
 
 class StyledFormMixin:
@@ -26,6 +30,17 @@ def clean_unique_email(email, exclude_pk=None):
     return email
 
 
+def clean_phone(value, required=False):
+    """Server-side check for contact numbers (7-15 digits, optional +); spaces and dashes are ignored."""
+    value = (value or "").strip().replace(" ", "").replace("-", "")
+    if not value:
+        if required:
+            raise forms.ValidationError("This field is required.")
+        return None
+    phone_validator(value)
+    return value
+
+
 # --------------------------------------------------------------------------
 # Registration
 # --------------------------------------------------------------------------
@@ -46,8 +61,8 @@ class BaseRegistrationForm(StyledFormMixin, UserCreationForm):
 
 
 class StudentRegistrationForm(BaseRegistrationForm):
-    first_name = forms.CharField(max_length=50)
-    last_name = forms.CharField(max_length=50)
+    first_name = forms.CharField(max_length=50, validators=[name_validator])
+    last_name = forms.CharField(max_length=50, validators=[name_validator])
     student_number = forms.RegexField(
         regex=r"^\d{2}-\d{4}-\d{3}$",
         max_length=15,
@@ -69,6 +84,10 @@ class StudentRegistrationForm(BaseRegistrationForm):
         "year_level", "coordinator", "contact_number", "password1", "password2",
     ]
 
+    def clean_contact_number(self):
+        # Validated here so a bad number shows a form error instead of failing later in save().
+        return clean_phone(self.cleaned_data.get("contact_number"))
+
     def clean_student_number(self):
         number = self.cleaned_data["student_number"].strip()
         if Student.objects.filter(student_number=number).exists():  # BR-07
@@ -88,7 +107,7 @@ class StudentRegistrationForm(BaseRegistrationForm):
             last_name=self.cleaned_data["last_name"],
             program=self.cleaned_data["program"],
             year_level=self.cleaned_data["year_level"],
-            contact_number=self.cleaned_data.get("contact_number") or None,
+            contact_number=self.cleaned_data.get("contact_number"),
         )
         student.full_clean(exclude=["user"])
         student.save()
@@ -130,11 +149,20 @@ class CompanyRegistrationForm(BaseRegistrationForm):
         return user
 
     def clean_contact_number(self):
-        from .models import phone_validator
+        return clean_phone(self.cleaned_data.get("contact_number"), required=True)
 
-        value = self.cleaned_data["contact_number"].strip()
-        phone_validator(value)
-        return value
+    def clean_company_name(self):
+        return _not_blank(self.cleaned_data["company_name"])
+
+    def clean_contact_person(self):
+        return _not_blank(self.cleaned_data["contact_person"])
+
+
+def _not_blank(value):
+    value = (value or "").strip()
+    if len(value) < 2:
+        raise forms.ValidationError("Please enter at least 2 characters.")
+    return value
 
 
 # --------------------------------------------------------------------------
@@ -204,6 +232,20 @@ class StudentProfileForm(StyledFormMixin, forms.ModelForm):
         fields = ("first_name", "last_name", "program", "year_level", "contact_number", "resume_url", "portfolio_url")
         labels = {"resume_url": "Resume link (e.g. Google Drive)", "portfolio_url": "Portfolio link"}
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        for name in ("first_name", "last_name"):
+            self.fields[name].validators.append(name_validator)
+
+    def clean_contact_number(self):
+        return clean_phone(self.cleaned_data.get("contact_number"))
+
+    def clean_resume_url(self):
+        url = (self.cleaned_data.get("resume_url") or "").strip()
+        if self.instance.pk and self.instance.applications.filter(status__in=["pending", "under_review"]).exists()                 and not url:
+            raise forms.ValidationError("You have active applications, so your resume link cannot be removed.")
+        return url or None
+
 
 class CompanyProfileForm(StyledFormMixin, forms.ModelForm):
     class Meta:
@@ -215,11 +257,20 @@ class CompanyProfileForm(StyledFormMixin, forms.ModelForm):
         labels = {"description": "Company profile (shown to students)"}
         widgets = {"description": forms.Textarea(attrs={"rows": 4})}
 
+    def clean_contact_number(self):
+        return clean_phone(self.cleaned_data.get("contact_number"), required=True)
+
+    def clean_company_name(self):
+        return _not_blank(self.cleaned_data["company_name"])
+
 
 class CoordinatorProfileForm(StyledFormMixin, forms.ModelForm):
     class Meta:
         model = SchoolCoordinator
         fields = ("first_name", "last_name", "department", "contact_number")
+
+    def clean_contact_number(self):
+        return clean_phone(self.cleaned_data.get("contact_number"))
 
 
 PROFILE_FORMS = {

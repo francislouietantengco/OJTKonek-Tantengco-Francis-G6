@@ -47,7 +47,7 @@
     <form method="post" action="{% url 'accounts:company_reject' company.pk %}" novalidate>
       {% csrf_token %}
       {% include "accounts/_form_fields.html" with form=reject_form %}
-      <button type="submit" class="btn btn-danger btn-block">Reject company</button>
+      <button type="submit" class="btn btn-danger btn-block" data-confirm="Reject this company? Its open postings will be closed.">Reject company</button>
     </form>
   </div>
 </div>
