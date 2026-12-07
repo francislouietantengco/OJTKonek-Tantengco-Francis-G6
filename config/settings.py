@@ -42,7 +42,11 @@ MIDDLEWARE = [
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
+    "postings.middleware.CloseExpiredPostingsMiddleware",  # ISS-01 / BR-18
 ]
+
+# ISS-01: how often (seconds) any request triggers the expired-posting check.
+EXPIRE_CHECK_SECONDS = int(os.getenv("EXPIRE_CHECK_SECONDS", "300"))
 
 ROOT_URLCONF = "config.urls"
 

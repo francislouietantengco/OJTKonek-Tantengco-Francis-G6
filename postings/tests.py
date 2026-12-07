@@ -163,3 +163,36 @@ class StudentBrowseTests(PostingSetupMixin, TestCase):
     def test_detail_hidden_for_draft(self):
         draft = make_posting(self.company, status=OjtPosting.Status.DRAFT)
         self.assertEqual(self.client.get(reverse("postings:detail", args=[draft.pk])).status_code, 404)
+
+
+class ExpireMiddlewareTests(PostingSetupMixin, TestCase):
+    """ISS-01: any request (even the login page) closes postings past their deadline."""
+
+    def setUp(self):
+        super().setUp()
+        from django.core.cache import cache
+
+        cache.clear()
+        self.expired = make_posting(self.company, title="Old posting")
+        OjtPosting.objects.filter(pk=self.expired.pk).update(
+            application_deadline=timezone.localdate() - timedelta(days=1)
+        )
+        self.current = make_posting(self.company, title="Current posting")
+
+    def test_any_page_closes_expired_postings(self):
+        self.client.get(reverse("accounts:login"))
+        self.expired.refresh_from_db()
+        self.current.refresh_from_db()
+        self.assertEqual(self.expired.status, OjtPosting.Status.CLOSED)
+        self.assertEqual(self.current.status, OjtPosting.Status.OPEN)
+
+    def test_management_command_closes_expired_postings(self):
+        from io import StringIO
+
+        from django.core.management import call_command
+
+        out = StringIO()
+        call_command("close_expired_postings", stdout=out)
+        self.expired.refresh_from_db()
+        self.assertEqual(self.expired.status, OjtPosting.Status.CLOSED)
+        self.assertIn("Closed 1 expired posting", out.getvalue())
