@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}{{ code }}{% endblock %}
+{% block content %}
+<div class="card error-page">
+  <p class="error-code">{% block code %}{% endblock %}</p>
+  <h1>{% block heading %}{% endblock %}</h1>
+  <p class="muted">{% block message %}{% endblock %}</p>
+  <p class="btn-group">
+    <a class="btn" href="{% url 'accounts:dashboard' %}">Go to my dashboard</a>
+  </p>
+</div>
+{% endblock %}

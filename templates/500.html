@@ -1,0 +1,22 @@
+{% load static %}<!DOCTYPE html>
+{# Stand-alone on purpose: the 500 handler renders without request context, so no user, messages or url lookups here. #}
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Something went wrong · OJT Konek</title>
+  <link rel="stylesheet" href="{% static 'css/style.css' %}">
+</head>
+<body>
+  <header class="topbar"><a class="brand" href="/">OJT <span>Konek</span></a></header>
+  <main class="container">
+    <div class="card error-page">
+      <p class="error-code">500</p>
+      <h1>Something went wrong</h1>
+      <p class="muted">An unexpected error happened on our side. Your data was not changed. Please try again in a moment.</p>
+      <p class="btn-group"><a class="btn" href="/">Back to OJT Konek</a></p>
+    </div>
+  </main>
+  <footer class="footer">OJT Konek · Connecting IT and CS students to OJT opportunities</footer>
+</body>
+</html>
