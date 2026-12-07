@@ -7,6 +7,7 @@
   <div class="field{% if field.errors %} has-error{% endif %}">
     <label for="{{ field.id_for_label }}">{{ field.label }}{% if field.field.required %} <span class="req">*</span>{% endif %}</label>
     {{ field }}
+    {# help_text is written in code (e.g. the password rules list), never user input, so |safe is allowed here. #}
     {% if field.help_text %}<small class="help">{{ field.help_text|safe }}</small>{% endif %}
     {% for error in field.errors %}<small class="error">{{ error }}</small>{% endfor %}
   </div>
