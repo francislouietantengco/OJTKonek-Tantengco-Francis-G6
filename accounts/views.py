@@ -1,6 +1,7 @@
 from django.contrib import messages
 from django.contrib.auth import login, logout
 from django.contrib.auth.decorators import login_required
+from django.core.exceptions import PermissionDenied
 from django.shortcuts import redirect, render
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
@@ -100,7 +101,10 @@ def dashboard_redirect(request):
         User.Role.COMPANY: "accounts:company_dashboard",
         User.Role.COORDINATOR: "accounts:coordinator_dashboard",
     }
-    return redirect(destinations[request.user.role])
+    destination = destinations.get(request.user.role)
+    if destination is None:
+        raise PermissionDenied("Account has no valid role.")
+    return redirect(destination)
 
 
 @role_required(User.Role.STUDENT)

@@ -53,8 +53,9 @@ class StudentApplicationTests(ApplicationSetupMixin, TestCase):
 
     def test_cannot_apply_to_closed_posting(self):
         self.posting.close()
-        resp = self.apply()
-        self.assertContains(resp, "no longer accepting")
+        self.client.force_login(self.student_user)
+        resp = self.client.post(reverse("applications:apply", args=[self.posting.pk]), {"cover_letter": "Hi"})
+        self.assertEqual(resp.status_code, 404)  # closed postings are hidden from students (BR-15)
         self.assertFalse(Application.objects.exists())
 
     def test_max_five_active_applications(self):
