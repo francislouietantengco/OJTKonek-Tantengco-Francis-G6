@@ -94,8 +94,10 @@ python manage.py test accounts postings applications   # app-level tests
 ```
 
 Django creates a temporary `test_postgres` database on the same Supabase server and deletes it afterwards,
-so your real data is never touched. If the run asks to delete an old test database, answer `yes`.
-Tests use a fast password hasher, so the whole suite takes a few seconds plus network time.
+so your real data is never touched. `config/test_runner.py` force-drops that database even while Supabase's
+connection pooler still holds a connection to it, so every run starts clean.
+Tests use a fast password hasher; on Supabase the whole suite takes about 4 minutes because every query
+crosses the network (about 2 seconds on a local database).
 
 | Test file | What it covers |
 |---|---|
