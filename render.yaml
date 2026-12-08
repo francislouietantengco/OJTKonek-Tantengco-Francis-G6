@@ -1,0 +1,25 @@
+# Render Blueprint for OJT Konek (optional: you can also create the web service by hand
+# with the same build/start commands). Secrets are entered in the Render dashboard.
+services:
+  - type: web
+    name: ojtkonek
+    runtime: python
+    plan: free
+    branch: main
+    buildCommand: ./build.sh
+    startCommand: gunicorn config.wsgi:application
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.10
+      - key: DEBUG
+        value: "False"
+      - key: SECURE_COOKIES
+        value: "True"
+      - key: SECURE_SSL_REDIRECT
+        value: "True"
+      - key: SECURE_HSTS_SECONDS
+        value: "3600"
+      - key: SECRET_KEY
+        sync: false
+      - key: DATABASE_URL
+        sync: false
