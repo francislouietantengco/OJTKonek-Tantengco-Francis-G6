@@ -6,6 +6,28 @@ coordinators verify companies and monitor their students.
 
 Built with full-stack Django (templates) and PostgreSQL on Supabase.
 
+## Deployment Link
+
+**Live site:** https://ojtkonek-tantengco-francis-g6.onrender.com
+
+Hosted on Render (free web service) with the Supabase PostgreSQL database. The free instance sleeps after
+15 minutes without visitors, so the first page can take up to a minute to load.
+
+Final SRS: [docs/OJTKonek-Tantengco-Francis-G6-SRS.pdf](docs/OJTKonek-Tantengco-Francis-G6-SRS.pdf)
+
+### Test accounts
+
+These are test accounts only. All use the password `OjtKonek2026`.
+
+| Role | Email | What to try |
+|---|---|---|
+| School Coordinator | coordinator@ojtkonek.test | Verify or reject Northpoint Networks, view students' applications |
+| Student | student@ojtkonek.test | Browse and apply; has pending, under review and withdrawn applications |
+| Student | ana.student@ojtkonek.test | Has accepted and rejected applications with remarks |
+| Company (verified) | company@ojtkonek.test | 3 postings; review, accept or reject applicants |
+| Company (verified) | datalabs@ojtkonek.test | 2 postings with applicants |
+| Company (pending) | pending.company@ojtkonek.test | Cannot publish until a coordinator verifies it |
+
 ## Core feature: OJT Postings & Applications
 
 The main thing OJT Konek does is match students with OJT slots. This increment delivers that flow end to end:
@@ -63,14 +85,9 @@ Open http://127.0.0.1:8001/
 
 ### Demo accounts (`seed_demo`)
 
-All use the password `OjtKonek2026`.
-
-| Role | Email |
-|---|---|
-| School Coordinator | coordinator@ojtkonek.test |
-| Student | student@ojtkonek.test |
-| Company (verified) | company@ojtkonek.test |
-| Company (pending) | pending.company@ojtkonek.test |
+`seed_demo` creates the six test accounts listed under [Test accounts](#test-accounts), five postings and
+sample applications in every status. It is safe to run again: existing records are reused, and demo deadlines
+that are less than 30 days away are moved 120 days ahead.
 
 ### Other commands
 
@@ -119,6 +136,43 @@ crosses the network (about 2 seconds on a local database).
 - Multi-step saves run in `transaction.atomic()` with row locks, and database CHECK/UNIQUE constraints back up the
   business rules.
 
+## Deployment steps (Render + Supabase)
+
+These are the steps followed to deploy the live site.
+
+1. **Production settings** (branch `deploy/production-settings`): added `gunicorn` and `whitenoise` to
+   `requirements.txt`, WhiteNoise middleware and compressed static storage, `SECURE_PROXY_SSL_HEADER` for
+   Render's HTTPS proxy, and Render's domain (`RENDER_EXTERNAL_HOSTNAME`) added to `ALLOWED_HOSTS` and
+   `CSRF_TRUSTED_ORIGINS`. `build.sh` installs the requirements, runs `collectstatic` and `migrate`.
+2. **Merge to `main`:** PR into `develop`, then PR from `develop` into `main`. Render deploys `main`.
+3. **Render web service:** New → Web Service → connect the GitHub repository, then:
+
+   | Setting | Value |
+   |---|---|
+   | Language / Branch / Region | Python 3 / `main` / Singapore (same region as Supabase) |
+   | Build Command | `./build.sh` |
+   | Start Command | `gunicorn config.wsgi:application` |
+   | Instance Type | Free |
+
+4. **Environment variables** (entered in the Render dashboard, never committed):
+
+   | Key | Value |
+   |---|---|
+   | `SECRET_KEY` | a new random key, different from the local one |
+   | `DATABASE_URL` | Supabase Session pooler connection string |
+   | `DEBUG` | `False` |
+   | `SECURE_COOKIES` | `True` |
+   | `SECURE_SSL_REDIRECT` | `True` |
+   | `SECURE_HSTS_SECONDS` | `3600` |
+   | `PYTHON_VERSION` | `3.12.10` |
+
+5. **Deploy:** Render runs `build.sh` (migrations are applied to Supabase) and starts gunicorn.
+6. **Demo data:** `python manage.py seed_demo` run once against the same Supabase database.
+7. **Checks on the live site** (incognito): HTTP redirects to HTTPS, CSS loads, `/no-such-page/` shows the custom
+   404 page, and every test account can log in and use its role's features.
+
+Every push to `main` deploys again automatically. `render.yaml` describes the same service as a Render Blueprint.
+
 ## Project structure
 
 ```
@@ -128,7 +182,9 @@ applications/   applications (apply, withdraw, applicant tracking, coordinator o
 templates/      Django templates for every page
 tests/          PD3 core feature tests
 scripts/        scheduled task helpers
-docs/           completion and hardening reports
+docs/           completion and hardening reports, final SRS
+build.sh        Render build command (install, collectstatic, migrate)
+render.yaml     Render Blueprint for the web service
 ```
 
 ## Branching strategy
@@ -141,6 +197,7 @@ docs/           completion and hardening reports
   - `hardening/<area>` – hardening work, e.g. `hardening/access-control`
   - `test/<area>` – tests, e.g. `test/core-feature-tests`
   - `docs/<name>` – reports and documentation
+  - `deploy/<task>` – deployment work, e.g. `deploy/production-settings`
 
 Workflow: branch → Pull Request into `develop` → when an increment is done, Pull Request from `develop` into `main`.
 Merged branches are kept.
